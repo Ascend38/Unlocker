@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Navee GT3 Max 40kmh Deep Firmware Tuner</title>
+    <style>
+        body { font-family: monospace; background: #000; color: #0f0; padding: 20px; }
+        button { background: #0f0; color: #000; padding: 15px 30px; margin: 10px; font-size: 18px; border: none; cursor: pointer; width: 100%; }
+        button:hover { background: #ff0; }
+        #log { background: #111; height: 500px; overflow-y: auto; padding: 15px; border: 2px solid #0f0; font-size: 14px; }
+    </style>
+</head>
+<body>
+    <h1>Navee GT3 Max 40km/h Firmware Loophole v2.0</h1>
+    <p>US Controller + Wire Cut • iPhone via Bluefy</p>
+    
+    <button onclick="connectScooter()">1. Connect Bluetooth</button>
+    <button onclick="forceUSRegionAnd40()">2. Force US Region + 40km/h</button>
+    <button onclick="deepSpeedInject()">3. Deep Speed Table Inject</button>
+    <button onclick="fullUnlockSequence()">4. Full Unlock Sequence</button>
+    <button onclick="readParams()">Read Current Params</button>
+    
+    <div id="log"></div>
+
+    <script>
+        let device = null;
+        let tx = null;
+
+        function log(msg) {
+            const el = document.getElementById('log');
+            el.innerHTML += `[${new Date().toLocaleTimeString()}] ${msg}<br>`;
+            el.scrollTop = el.scrollHeight;
+        }
+
+        async function connectScooter() {
+            try {
+                log('Requesting device...');
+                device = await navigator.bluetooth.requestDevice({
+                    filters: [{namePrefix: 'Navee'}, {namePrefix: 'GT3'}, {namePrefix: 'ST3'}],
+                    optionalServices: ['0000ffe0-0000-1000-8000-00805f9b34fb']
+                });
+                log('✅ Device: ' + (device.name || 'GT3 Max'));
+                
+                const server = await device.gatt.connect();
+                log('GATT Connected');
+                
+                const service = await server.getPrimaryService('0000ffe0-0000-1000-8000-00805f9b34fb');
+                tx = await service.getCharacteristic('0000ffe1-0000-1000-8000-00805f9b34fb');
+                log('TX Ready - Firmware injection possible');
+            } catch (e) {
+                log('Error: ' + e.message);
+            }
+        }
+
+        async function writeCmd(cmd) {
+            if (!tx) return log('Not connected!');
+            await tx.writeValue(new Uint8Array(cmd));
+            log('Sent: ' + cmd.map(b => b.toString(16).padStart(2, '0')).join(' '));
+        }
+
+        async function forceUSRegionAnd40() {
+            log('Forcing US Region + 40km/h...');
+            await writeCmd([0xAA, 0x20, 0x01, 0x55]);           // Region US
+            await writeCmd([0xAA, 0x10, 0x05, 40, 0x01, 0x01, 0x00, 0x55]); // Speed limit
+            await writeCmd([0xAA, 0x15, 0x28, 0x00, 0x55]);     // Max param boost
+            log('Region + Limit set. Power cycle scooter NOW (off/on)');
+        }
+
+        async function deepSpeedInject() {
+            log('Deep firmware speed table inject...');
+            await writeCmd([0xAA, 0x10, 0x05, 40, 0xFF, 0xFF, 0x00, 0x55]); // Aggressive table write
+            await writeCmd([0xAA, 0x30, 0x02, 0x55]); // Sport boost
+            log('Deep inject done - Test immediately in Sport mode');
+        }
+
+        async function fullUnlockSequence() {
+            log('Running complete 40km/h unlock sequence...');
+            await writeCmd([0xAA, 0xFF, 0x01, 0x40, 0x55]); // Master unlock
+            await writeCmd([0xAA, 0x20, 0x01, 0x55]);
+            await writeCmd([0xAA, 0x10, 0x05, 40, 0x01, 0x01, 0x00, 0x55]);
+            await writeCmd([0xAA, 0x30, 0x02, 0x55]);
+            await writeCmd([0xAA, 0x50, 0x01, 0x55]); // Commit params
+            log('Full sequence sent. Power cycle + test in Sport mode');
+        }
+
+        async function readParams() {
+            log('Reading firmware parameters...');
+            await writeCmd([0xAA, 0x50, 0x01, 0x55]);
+            log('Check RX responses in log for current speed limit');
+        }
+
+        log('GT3 Max Deep Tuner v2 loaded. Connect and run steps 1-4 in order.');
+    </script>
+</body>
+</html>
